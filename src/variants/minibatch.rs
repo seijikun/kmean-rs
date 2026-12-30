@@ -140,9 +140,13 @@ where
 
         for i in 1..=max_iter {
             // Only shuffle a beginning index for a consecutive block within the shuffled samples as batch
+            let max_start_idx = data.sample_cnt - batch_size;
             let batch = BatchInfo {
                 batch_size,
-                start_idx: config.rnd.borrow_mut().gen_range(0..data.sample_cnt - batch_size),
+                start_idx: match max_start_idx {
+                    0 => 0, // The batch contains all samples
+                    _ => config.rnd.borrow_mut().gen_range(0..max_start_idx),
+                },
             };
 
             Self::update_cluster_assignments(data, &mut state, &batch, &shuffled_samples.bfr, None);
@@ -182,6 +186,14 @@ mod tests {
     use super::*;
     use crate::helpers::testing::{assert_kmeans_result_eq, KMeansShouldResult};
     use crate::{AbortStrategy, EuclideanDistance};
+
+    #[test]
+    fn batch_of_all_samples() {
+        let samples = vec![0.0, 1.0, 10.0, 11.0];
+        let kmean: KMeans<f64, 4, _> = KMeans::new(&samples, 4, 1, EuclideanDistance);
+        let res = kmean.kmeans_minibatch(4, 2, 10, KMeans::init_precomputed(vec![0.0, 11.0]), &KMeansConfig::default());
+        assert_eq!(res.assignments, vec![0, 0, 1, 1]);
+    }
 
     #[test]
     fn iris_dataset_f64() {
