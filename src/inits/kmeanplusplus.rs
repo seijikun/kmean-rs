@@ -25,13 +25,18 @@ where
 
         //NOTE: following two calculations are not what Matlab lists on documentation, but what Matlab actually implemented...
         // Calculate sum of distances per centroid
-        let distsum = state.centroid_distances.iter().cloned().sum();
+        let distsum: T = state.centroid_distances.iter().cloned().sum();
 
-        // Calculate probabilities for each of the samples, to be the new centroid
-        let centroid_probabilities: Vec<T> = state.centroid_distances.iter().cloned().map(|d| d / distsum).collect();
-        // Use rand's WeightedIndex to randomly draw a centroid, while respecting their probabilities
-        let centroid_index = WeightedIndex::new(centroid_probabilities).unwrap();
-        let sampled_centroid_id = centroid_index.sample(config.rnd.borrow_mut().deref_mut());
+        let sampled_centroid_id = if distsum == T::zero() {
+            // Every sample already coincides with a centroid, so none of them is more probable than the others
+            config.rnd.borrow_mut().gen_range(0..kmean.sample_cnt)
+        } else {
+            // Calculate probabilities for each of the samples, to be the new centroid
+            let centroid_probabilities: Vec<T> = state.centroid_distances.iter().cloned().map(|d| d / distsum).collect();
+            // Use rand's WeightedIndex to randomly draw a centroid, while respecting their probabilities
+            let centroid_index = WeightedIndex::new(centroid_probabilities).unwrap();
+            centroid_index.sample(config.rnd.borrow_mut().deref_mut())
+        };
         state
             .centroids
             .set_nth_from_iter(k, kmean.p_samples[sampled_centroid_id].iter().cloned());
@@ -43,6 +48,14 @@ mod tests {
     use super::*;
     use crate::EuclideanDistance;
     use test::Bencher;
+
+    #[test]
+    fn fewer_distinct_samples_than_centroids() {
+        let samples = vec![0.0, 0.0, 0.0, 5.0, 5.0, 5.0];
+        let kmean: KMeans<f64, 4, _> = KMeans::new(&samples, 6, 1, EuclideanDistance);
+        let res = kmean.kmeans_lloyd(3, 10, KMeans::init_kmeanplusplus, &KMeansConfig::default());
+        assert_eq!(res.distsum, 0.0);
+    }
 
     #[bench]
     fn init_kmeanplusplus_f32x16(b: &mut Bencher) { init_kmeanplusplus::<f32, 16>(b); }
