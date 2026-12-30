@@ -53,7 +53,7 @@ where
                 let (best_idx, best_dist) = centroids
                     .chunks_exact_stride()
                     .take(k)
-                    .map(|c| data.distance_fn.distance(s, c))
+                    .map(|c| data.stride_distance(s, c))
                     .enumerate()
                     .min_by(|(_, d0), (_, d1)| d0.partial_cmp(d1).unwrap())
                     .unwrap();

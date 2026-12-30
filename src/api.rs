@@ -133,6 +133,14 @@ impl<T: Primitive> KMeansState<T> {
 /// - `LANES`: SIMD lane size as requested by the API user
 pub trait DistanceFunction<T, const LANES: usize>: Send + Sync {
     fn distance(&self, a: &[T], b: &[T]) -> T;
+
+    /// Whether [`DistanceFunction::distance`] is called with padded vectors.
+    ///
+    /// Samples and centroids are stored with zeros appended, up to a multiple of `LANES`. By default they
+    /// are passed on with this padding, so that `distance` can work on whole SIMD vectors. Return `false`
+    /// to only receive the actual dimensions, if additional zeros would change the distance.
+    #[inline(always)]
+    fn uses_padding(&self) -> bool { true }
 }
 
 /// Entrypoint of this crate's API-Surface.
@@ -188,6 +196,17 @@ where
         }
     }
 
+    /// Distance between a sample and a centroid, both given as whole (padded) strides.
+    #[inline(always)]
+    pub(crate) fn stride_distance(&self, sample: &[T], centroid: &[T]) -> T {
+        if self.distance_fn.uses_padding() {
+            self.distance_fn.distance(sample, centroid)
+        } else {
+            self.distance_fn
+                .distance(&sample[..self.sample_dims], &centroid[..self.sample_dims])
+        }
+    }
+
     pub(crate) fn update_centroid_distances(&self, state: &mut KMeansState<T>) {
         let centroids = &state.centroids;
 
@@ -200,7 +219,7 @@ where
             .zip(state.assignments.par_iter().cloned())
             .zip(state.centroid_distances.par_iter_mut())
             .for_each(|((s, assignment), centroid_dist)| {
-                *centroid_dist = self.distance_fn.distance(s, centroids.nth_stride(assignment));
+                *centroid_dist = self.stride_distance(s, centroids.nth_stride(assignment));
             });
     }
 
@@ -220,7 +239,7 @@ where
                 let (best_idx, best_dist) = centroids
                     .chunks_exact_stride()
                     .take(k)
-                    .map(|c| self.distance_fn.distance(s, c))
+                    .map(|c| self.stride_distance(s, c))
                     .enumerate()
                     .min_by(|(_, d0), (_, d1)| d0.partial_cmp(d1).unwrap())
                     .unwrap();
